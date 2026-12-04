@@ -1,0 +1,162 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'savedCity', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'savedCity', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.savedCity is string
+        && data.savedCity.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'phone', 'defaultAddress', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'defaultAddress', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.phone is string
+        && data.phone.size() <= 32
+        && data.defaultAddress is string
+        && data.defaultAddress.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOrderStatus(status) {
+      return status in ['confirmed', 'preparing', 'picked_up', 'en_route', 'nearby', 'delivered'];
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'orderType', 'title', 'pickupAddress',
+          'dropoffAddress', 'summaryText', 'courierName', 'tipAmount',
+          'total', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'orderType', 'title', 'pickupAddress',
+          'dropoffAddress', 'summaryText', 'courierName', 'tipAmount',
+          'total', 'status', 'customerRating', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.orderType in ['food', 'package']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.pickupAddress is string && data.pickupAddress.size() >= 1 && data.pickupAddress.size() <= 200
+        && data.dropoffAddress is string && data.dropoffAddress.size() >= 1 && data.dropoffAddress.size() <= 200
+        && data.summaryText is string && data.summaryText.size() >= 1 && data.summaryText.size() <= 240
+        && data.courierName is string && data.courierName.size() >= 1 && data.courierName.size() <= 80
+        && data.tipAmount is number && data.tipAmount >= 0 && data.tipAmount <= 1000
+        && data.total is number && data.total >= 0 && data.total <= 10000
+        && isValidOrderStatus(data.status)
+        && (!data.keys().hasAny(['customerRating']) || (data.customerRating is number && data.customerRating >= 1 && data.customerRating <= 5))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPublic(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPublic(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'savedCity', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId) && docId == 'info';
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().createdAt == request.time
+          && (
+            exists(/databases/$(database)/documents/users/$(userId))
+            || existsAfter(/databases/$(database)/documents/users/$(userId))
+          );
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'defaultAddress', 'updatedAt'])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if false;
+      }
+    }
+
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().id == orderId
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && existing().userId == request.auth.uid
+        && isValidOrder(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().orderType == existing().orderType
+        && incoming().createdAt == existing().createdAt
+        && (
+          (existing().status != 'delivered'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'tipAmount', 'total', 'updatedAt']))
+          || (existing().status == 'delivered'
+            && incoming().status == 'delivered'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tipAmount', 'total', 'customerRating', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Publicly non-sensitive display profile for a Norna Eats customer.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Customer display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "savedCity": {
+          "type": "string",
+          "description": "Preferred US delivery hub city.",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "savedCity", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII record for a customer including email, phone, and default street address.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address.",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer contact phone number.",
+          "maxLength": 32
+        },
+        "defaultAddress": {
+          "type": "string",
+          "description": "Saved default street delivery address.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when private info was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when private info was updated."
+        }
+      },
+      "required": ["uid", "email", "phone", "defaultAddress", "createdAt", "updatedAt"]
+    },
+    "DeliveryOrder": {
+      "title": "DeliveryOrder",
+      "description": "Food or Package delivery order record persisted for the authenticated customer.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Order reference identifier.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["food", "package"],
+          "description": "Whether the order is a restaurant food order or point-to-point package delivery.",
+          "maxLength": 16
+        },
+        "title": {
+          "type": "string",
+          "description": "Restaurant name or package delivery label.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "pickupAddress": {
+          "type": "string",
+          "description": "Origin pickup street address.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "dropoffAddress": {
+          "type": "string",
+          "description": "Destination dropoff street address.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "summaryText": {
+          "type": "string",
+          "description": "Compact summary of dishes or parcel specifications.",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "courierName": {
+          "type": "string",
+          "description": "Assigned courier name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tipAmount": {
+          "type": "number",
+          "description": "Courier tip amount in USD."
+        },
+        "total": {
+          "type": "number",
+          "description": "Total order charge in USD."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "preparing", "picked_up", "en_route", "nearby", "delivered"],
+          "description": "Current delivery status.",
+          "maxLength": 24
+        },
+        "customerRating": {
+          "type": "number",
+          "description": "Optional post-delivery 1 to 5 star rating."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "orderType",
+        "title",
+        "pickupAddress",
+        "dropoffAddress",
+        "summaryText",
+        "courierName",
+        "tipAmount",
+        "total",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserPublic"
+      },
+      "description": "Non-PII display preferences for authenticated Norna Eats customers."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": {
+        "$ref": "#/entities/UserPrivateInfo"
+      },
+      "description": "Owner-only isolated PII document (docId = info) containing email, phone, and default street address."
+    },
+    "/orders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/DeliveryOrder"
+      },
+      "description": "Food and package delivery orders owned by authenticated customers."
+    }
+  }
+}
